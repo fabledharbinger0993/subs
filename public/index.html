@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Booking & Submission</title>
+<style>
+  :root{
+    --popup-bg: #ffffff;
+    --overlay-bg: rgba(0,0,0,0.45);
+    --accent: #0b84ff;
+    --accent-2: #0a66d3;
+    --text: #0f1722;
+    --muted: #6b7280;
+    --error: #b91c1c;
+    --error-bg: #fef2f2;
+    --success-bg: #ecfdf5;
+    --success-text: #065f46;
+    --radius: 12px;
+    --shadow: 0 10px 30px rgba(2,6,23,0.15);
+    --font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    --max-width: 620px;
+    --transition: 180ms ease;
+  }
+
+  html,body{height:100%;margin:0;font-family:var(--font-family);color:var(--text);background:#f5f7fb;}
+  .open-btn{position:fixed;right:24px;bottom:24px;background:var(--accent);color:white;border:none;padding:12px 16px;border-radius:999px;cursor:pointer;box-shadow:0 6px 18px rgba(11,132,255,0.22);font-weight:600}
+
+  .overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:var(--overlay-bg);z-index:1000;padding:20px;box-sizing:border-box}
+  .overlay.open{display:flex}
+  .popup{background:var(--popup-bg);border-radius:var(--radius);box-shadow:var(--shadow);max-width:var(--max-width);width:100%;max-height:90vh;overflow:auto;box-sizing:border-box;transform:translateY(20px);opacity:0;transition:transform var(--transition), opacity var(--transition)}
+  .overlay.show .popup{transform:none;opacity:1}
+
+  .form-area{padding:24px 20px}
+  .form-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+  .form-title{font-size:20px;font-weight:700}
+  .form-desc{color:var(--muted);font-size:13px;margin-top:6px}
+  .close-btn{background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;padding:6px}
+
+  .field{margin-top:16px}
+  .field label,.field legend{display:block;font-weight:600;margin-bottom:6px;padding:0}
+  .field .hint{font-size:12px;color:var(--muted);margin-top:4px}
+  .field-error{font-size:12px;color:var(--error);margin-top:4px;display:none}
+  .field.has-error .field-error{display:block}
+  .field.has-error input,.field.has-error textarea{border-color:var(--error)}
+  fieldset{border:none;margin:0;padding:0}
+
+  input[type="text"], input[type="email"], input[type="number"], textarea, input[type="datetime-local"], input[type="date"], input[type="time"]{
+    width:100%;padding:10px;border:1px solid #e6e9ef;border-radius:8px;font-size:14px;box-sizing:border-box;font-family:inherit;
+  }
+  textarea{min-height:100px;resize:vertical}
+
+  .option-row{display:flex;align-items:center;gap:8px;font-weight:400;margin-bottom:6px;cursor:pointer}
+  .option-row input{width:auto}
+
+  .inline{display:flex;gap:8px}
+  .inline > *{flex:1;min-width:0}
+
+  .actions{display:flex;gap:8px;margin-top:20px;align-items:center}
+  .btn{background:var(--accent);color:white;border:none;padding:10px 14px;border-radius:10px;cursor:pointer;font-weight:600;font-family:inherit;font-size:14px}
+  .btn:disabled{opacity:0.6;cursor:default}
+  .btn.ghost{background:transparent;color:var(--accent);box-shadow:none;border:1px solid rgba(11,132,255,0.25)}
+
+  .result-msg{padding:10px;border-radius:8px;margin-top:14px;font-weight:600;font-size:14px;display:none}
+  .result-msg.show{display:block}
+  .result-msg.success{background:var(--success-bg);color:var(--success-text)}
+  .result-msg.error{background:var(--error-bg);color:var(--error)}
+  .result-msg.pending{background:#f1f5f9;color:var(--muted)}
+
+  .event-card{border:1px solid #eef2f7;padding:10px;margin-bottom:10px;border-radius:8px}
+  .event-card .event-top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+  .event-card .event-top > div:first-child{flex:1}
+  .ros-title{font-size:13px;color:var(--muted);margin-top:10px;font-weight:600}
+  .ros-row{display:flex;gap:6px;margin-top:6px;align-items:center}
+  .ros-row input[type="text"]{flex:1}
+  .ros-row input[type="time"]{width:110px;flex:none}
+  .ros-row .btn.ghost, .event-top .btn.ghost{padding:6px 10px;font-size:13px}
+
+  .honeypot{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+
+  @media (max-width:520px){
+    .popup{max-height:95vh}
+  }
+</style>
+</head>
+<body>
+
+<button class="open-btn" id="openPopup">Submit / Book</button>
+
+<div class="overlay" id="overlay" aria-hidden="true">
+  <div class="popup" role="dialog" aria-modal="true" aria-labelledby="formTitle" aria-describedby="formDesc">
+    <div class="form-area">
+      <div class="form-header">
+        <div>
+          <div id="formTitle" class="form-title">Loading…</div>
+          <div id="formDesc" class="form-desc"></div>
+        </div>
+        <button class="close-btn" id="closePopup" aria-label="Close dialog">✕</button>
+      </div>
+
+      <form id="dynamicForm" novalidate>
+        <div id="fieldsContainer" aria-live="polite"></div>
+
+        <div class="honeypot" aria-hidden="true">
+          <label for="website">Leave this field empty</label>
+          <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" />
+        </div>
+
+        <div id="turnstileHolder"></div>
+
+        <div class="actions">
+          <button type="submit" class="btn" id="submitBtn">Submit</button>
+        </div>
+
+        <div id="resultMsg" class="result-msg" role="alert"></div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const overlay = document.getElementById('overlay');
+  const openBtn = document.getElementById('openPopup');
+  const closeBtn = document.getElementById('closePopup');
+  const popup = overlay.querySelector('.popup');
+  const formTitleEl = document.getElementById('formTitle');
+  const formDescEl = document.getElementById('formDesc');
+  const fieldsContainer = document.getElementById('fieldsContainer');
+  const dynamicForm = document.getElementById('dynamicForm');
+  const resultMsg = document.getElementById('resultMsg');
+  const submitBtn = document.getElementById('submitBtn');
+  const turnstileHolder = document.getElementById('turnstileHolder');
+
+  let schema = null;
+  let lastFocused = null;
+
+  function uid(prefix) {
+    return prefix + Math.random().toString(36).slice(2, 8);
+  }
+
+  function formatInputDate(d) {
+    d = d || new Date();
+    const tzOffset = d.getTimezoneOffset() * 60000;
+    return new Date(d - tzOffset).toISOString().slice(0, 16);
+  }
+
+  function setResult(kind, text) {
+    resultMsg.className = 'result-msg show ' + kind;
+    resultMsg.textContent = text;
+  }
+  function clearResult() {
+    resultMsg.className = 'result-msg';
+    resultMsg.textContent = '';
+  }
+
+  function clearFieldErrors() {
+    fieldsContainer.querySelectorAll('.field.has-error').forEach((el) => {
+      el.classList.remove('has-error');
+      const err = el.querySelector('.field-error');
+      if (err) err.textContent = '';
+    });
+  }
+
+  function showFieldError(fieldId, message) {
+    const wrapper = fieldsContainer.querySelector(`[data-field-id="${CSS.escape(fieldId)}"]`);
+    if (!wrapper) return;
+    wrapper.classList.add('has-error');
+    const err = wrapper.querySelector('.field-error');
+    if (err) err.textContent = message;
+  }
+
+  /* ---------------- RENDER ---------------- */
+
+  function renderForm() {
+    formTitleEl.textContent = schema.title;
+    formDescEl.textContent = schema.description || '';
+    fieldsContainer.innerHTML = '';
+
+    schema.fields.forEach((field) => {
+      fieldsContainer.appendChild(renderField(field));
+    });
+
+    if (schema.turnstileSiteKey) {
+      renderTurnstile(schema.turnstileSiteKey);
+    }
+  }
+
+  function fieldWrapper(field, labelText, useLegend) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'field';
+    wrapper.dataset.fieldId = field.id;
+
+    const label = document.createElement(useLegend ? 'legend' : 'label');
+    label.textContent = labelText;
+    if (field.required) {
+      const req = document.createElement('span');
+      req.style.color = '#ef4444';
+      req.textContent = ' *';
+      label.appendChild(req);
+    }
+    wrapper.appendChild(label);
+    return { wrapper, label };
+  }
+
+  function appendHintAndError(wrapper, field) {
+    if (field.hint) {
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.textContent = field.hint;
+      wrapper.appendChild(hint);
+    }
+    const err = document.createElement('div');
+    err.className = 'field-error';
+    wrapper.appendChild(err);
+  }
+
+  function renderField(field) {
+    if (field.type === 'text' || field.type === 'email' || field.type === 'number') {
+      const { wrapper, label } = fieldWrapper(field, field.label);
+      const inputId = 'field-' + field.id;
+      label.htmlFor = inputId;
+      const input = document.createElement('input');
+      input.type = field.type === 'number' ? 'number' : field.type;
+      input.id = inputId;
+      input.name = field.id;
+      input.placeholder = field.placeholder || '';
+      if (field.maxLength) input.maxLength = field.maxLength;
+      if (field.required) input.required = true;
+      wrapper.appendChild(input);
+      appendHintAndError(wrapper, field);
+      return wrapper;
+    }
+
+    if (field.type === 'textarea') {
+      const { wrapper, label } = fieldWrapper(field, field.label);
+      const inputId = 'field-' + field.id;
+      label.htmlFor = inputId;
+      const ta = document.createElement('textarea');
+      ta.id = inputId;
+      ta.name = field.id;
+      ta.placeholder = field.placeholder || '';
+      if (field.maxLength) ta.maxLength = field.maxLength;
+      if (field.required) ta.required = true;
+      wrapper.appendChild(ta);
+      appendHintAndError(wrapper, field);
+      return wrapper;
+    }
+
+    if (field.type === 'checkbox' || field.type === 'radio') {
+      const { wrapper } = fieldWrapper(field, field.label, true);
+      wrapper.dataset.fieldId = field.id;
+      const fs = document.createElement('fieldset');
+      const legend = wrapper.querySelector('legend');
+      fs.appendChild(legend);
+      (field.options || []).forEach((opt) => {
+        const row = document.createElement('label');
+        row.className = 'option-row';
+        const input = document.createElement('input');
+        input.type = field.type;
+        input.name = field.id;
+        input.value = opt.id;
+        input.dataset.field = field.id;
+        if (field.type === 'radio') input.required = !!field.required;
+        const span = document.createElement('span');
+        span.textContent = opt.label;
+        row.appendChild(input);
+        row.appendChild(span);
+        fs.appendChild(row);
+      });
+      wrapper.innerHTML = '';
+      wrapper.appendChild(fs);
+      appendHintAndError(wrapper, field);
+      return wrapper;
+    }
+
+    if (field.type === 'date') {
+      return renderDateField(field);
+    }
+
+    // Unknown field type: skip rendering rather than guess.
+    const empty = document.createElement('div');
+    empty.dataset.fieldId = field.id;
+    return empty;
+  }
+
+  function renderDateField(field) {
+    const { wrapper, label } = fieldWrapper(field, field.label);
+
+    if (field.mode === 'start-end') {
+      const row = document.createElement('div');
+      row.className = 'inline';
+      const start = document.createElement('input');
+      start.type = 'datetime-local';
+      start.name = field.id + '_start';
+      start.dataset.role = 'start';
+      start.value = formatInputDate();
+      const end = document.createElement('input');
+      end.type = 'datetime-local';
+      end.name = field.id + '_end';
+      end.dataset.role = 'end';
+      end.value = formatInputDate();
+      row.appendChild(start);
+      row.appendChild(end);
+      wrapper.appendChild(row);
+      appendHintAndError(wrapper, field);
+      return wrapper;
+    }
+
+    if (field.mode === 'multi') {
+      const eventsList = document.createElement('div');
+      eventsList.className = 'events-list';
+      eventsList.id = 'events-' + field.id;
+
+      const addEventBtn = document.createElement('button');
+      addEventBtn.type = 'button';
+      addEventBtn.className = 'btn ghost';
+      addEventBtn.textContent = 'Add Event Date';
+      addEventBtn.addEventListener('click', () => {
+        if (eventsList.children.length >= (field.maxEvents || 20)) return;
+        eventsList.appendChild(renderEventCard(field));
+      });
+
+      wrapper.appendChild(eventsList);
+      wrapper.appendChild(addEventBtn);
+      appendHintAndError(wrapper, field);
+      return wrapper;
+    }
+
+    // single
+    const inputId = 'field-' + field.id;
+    label.htmlFor = inputId;
+    const input = document.createElement('input');
+    input.type = 'datetime-local';
+    input.id = inputId;
+    input.name = field.id;
+    input.value = formatInputDate();
+    if (field.required) input.required = true;
+    wrapper.appendChild(input);
+    appendHintAndError(wrapper, field);
+    return wrapper;
+  }
+
+  function renderEventCard(field) {
+    const card = document.createElement('div');
+    card.className = 'event-card';
+
+    const top = document.createElement('div');
+    top.className = 'event-top';
+
+    const left = document.createElement('div');
+    const titleInput = document.createElement('input');
+    titleInput.type = 'text';
+    titleInput.placeholder = 'Event title';
+    titleInput.dataset.role = 'title';
+    titleInput.style.marginBottom = '6px';
+    left.appendChild(titleInput);
+
+    const row = document.createElement('div');
+    row.className = 'inline';
+    const start = document.createElement('input');
+    start.type = 'datetime-local';
+    start.dataset.role = 'start';
+    start.value = formatInputDate();
+    const end = document.createElement('input');
+    end.type = 'datetime-local';
+    end.dataset.role = 'end';
+    end.value = formatInputDate();
+    row.appendChild(start);
+    row.appendChild(end);
+    left.appendChild(row);
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'btn ghost';
+    removeBtn.textContent = 'Remove';
+    removeBtn.addEventListener('click', () => card.remove());
+
+    top.appendChild(left);
+    top.appendChild(removeBtn);
+    card.appendChild(top);
+
+    const rosTitle = document.createElement('div');
+    rosTitle.className = 'ros-title';
+    rosTitle.textContent = 'Run of show';
+    card.appendChild(rosTitle);
+
+    const rosList = document.createElement('div');
+    rosList.className = 'ros-list';
+    card.appendChild(rosList);
+
+    const addSegBtn = document.createElement('button');
+    addSegBtn.type = 'button';
+    addSegBtn.className = 'btn ghost';
+    addSegBtn.style.marginTop = '8px';
+    addSegBtn.textContent = 'Add segment';
+    addSegBtn.addEventListener('click', () => {
+      if (rosList.children.length >= (field.maxSegments || 60)) return;
+      rosList.appendChild(renderROSRow());
+    });
+    card.appendChild(addSegBtn);
+
+    return card;
+  }
+
+  function renderROSRow() {
+    const row = document.createElement('div');
+    row.className = 'ros-row';
+    const time = document.createElement('input');
+    time.type = 'time';
+    time.dataset.role = 'time';
+    time.value = new Date().toTimeString().slice(0, 5);
+    const desc = document.createElement('input');
+    desc.type = 'text';
+    desc.dataset.role = 'desc';
+    desc.placeholder = 'Segment description';
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn ghost';
+    del.textContent = '✕';
+    del.addEventListener('click', () => row.remove());
+    row.appendChild(time);
+    row.appendChild(desc);
+    row.appendChild(del);
+    return row;
+  }
+
+  /* ---------------- TURNSTILE (optional) ---------------- */
+
+  function renderTurnstile(sitekey) {
+    turnstileHolder.innerHTML = '';
+    const div = document.createElement('div');
+    div.className = 'cf-turnstile';
+    div.dataset.sitekey = sitekey;
+    turnstileHolder.appendChild(div);
+
+    if (!document.getElementById('turnstile-script')) {
+      const script = document.createElement('script');
+      script.id = 'turnstile-script';
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+      script.async = true;
+      script.defer = true;
+      document.head.appendChild(script);
+    }
+  }
+
+  /* ---------------- GATHER ---------------- */
+
+  function gatherFormData() {
+    const out = {};
+    schema.fields.forEach((field) => {
+      const wrapper = fieldsContainer.querySelector(`[data-field-id="${CSS.escape(field.id)}"]`);
+      if (!wrapper) return;
+
+      if (field.type === 'text' || field.type === 'email' || field.type === 'number' || field.type === 'textarea') {
+        const el = wrapper.querySelector('input,textarea');
+        out[field.id] = el ? el.value : '';
+        return;
+      }
+
+      if (field.type === 'checkbox') {
+        out[field.id] = Array.from(wrapper.querySelectorAll('input[type=checkbox]:checked')).map((el) => el.value);
+        return;
+      }
+
+      if (field.type === 'radio') {
+        const checked = wrapper.querySelector('input[type=radio]:checked');
+        out[field.id] = checked ? checked.value : null;
+        return;
+      }
+
+      if (field.type === 'date') {
+        if (field.mode === 'start-end') {
+          out[field.id] = {
+            start: wrapper.querySelector('[data-role=start]')?.value || null,
+            end: wrapper.querySelector('[data-role=end]')?.value || null,
+          };
+        } else if (field.mode === 'multi') {
+          const cards = Array.from(wrapper.querySelectorAll('.event-card'));
+          out[field.id] = cards.map((card) => ({
+            title: card.querySelector('[data-role=title]')?.value || '',
+            dateStart: card.querySelector('[data-role=start]')?.value || null,
+            dateEnd: card.querySelector('[data-role=end]')?.value || null,
+            runOfShow: Array.from(card.querySelectorAll('.ros-row')).map((row) => ({
+              time: row.querySelector('[data-role=time]')?.value || null,
+              desc: row.querySelector('[data-role=desc]')?.value || '',
+            })),
+          }));
+        } else {
+          out[field.id] = wrapper.querySelector('input[type=datetime-local]')?.value || null;
+        }
+      }
+    });
+    return out;
+  }
+
+  function getTurnstileToken() {
+    const el = turnstileHolder.querySelector('input[name="cf-turnstile-response"]');
+    return el ? el.value : null;
+  }
+
+  function resetTurnstile() {
+    if (window.turnstile && schema && schema.turnstileSiteKey) {
+      try { window.turnstile.reset(); } catch (e) { /* widget not ready yet */ }
+    }
+  }
+
+  /* ---------------- SUBMIT ---------------- */
+
+  dynamicForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    clearResult();
+    clearFieldErrors();
+
+    if (!dynamicForm.reportValidity()) return;
+
+    submitBtn.disabled = true;
+    setResult('pending', 'Submitting…');
+
+    const data = gatherFormData();
+    const website = document.getElementById('website').value;
+
+    try {
+      const resp = await fetch('/api/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data, website, turnstileToken: getTurnstileToken() }),
+      });
+
+      const body = await resp.json().catch(() => ({}));
+
+      if (resp.ok && body.ok) {
+        setResult('success', 'Submitted successfully. Check your email for a confirmation.');
+        dynamicForm.reset();
+        resetTurnstile();
+      } else if (resp.status === 422 && body.errors) {
+        setResult('error', body.errors._form || 'Please fix the highlighted fields.');
+        Object.entries(body.errors).forEach(([fieldId, message]) => {
+          if (fieldId !== '_form') showFieldError(fieldId, message);
+        });
+        resetTurnstile();
+      } else {
+        setResult('error', body.error || 'Submission failed. Please try again.');
+        resetTurnstile();
+      }
+    } catch (err) {
+      console.error(err);
+      setResult('error', 'Network error. Please check your connection and try again.');
+      resetTurnstile();
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  /* ---------------- DIALOG / FOCUS ---------------- */
+
+  function getFocusable() {
+    return Array.from(
+      popup.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+    ).filter((el) => !el.disabled && el.offsetParent !== null);
+  }
+
+  function openDialog() {
+    lastFocused = document.activeElement;
+    overlay.classList.add('open');
+    overlay.setAttribute('aria-hidden', 'false');
+    requestAnimationFrame(() => requestAnimationFrame(() => overlay.classList.add('show')));
+    const firstField = fieldsContainer.querySelector('input, textarea, select');
+    const focusable = getFocusable();
+    (firstField || focusable[0] || popup).focus();
+    document.addEventListener('keydown', onKeydown);
+  }
+
+  function closeDialog() {
+    overlay.classList.remove('show', 'open');
+    overlay.setAttribute('aria-hidden', 'true');
+    document.removeEventListener('keydown', onKeydown);
+    if (lastFocused && typeof lastFocused.focus === 'function') lastFocused.focus();
+  }
+
+  function onKeydown(e) {
+    if (e.key === 'Escape') {
+      closeDialog();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const focusable = getFocusable();
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  }
+
+  openBtn.addEventListener('click', openDialog);
+  closeBtn.addEventListener('click', closeDialog);
+  overlay.addEventListener('mousedown', (e) => {
+    if (e.target === overlay) closeDialog();
+  });
+
+  /* ---------------- INIT ---------------- */
+
+  async function init() {
+    try {
+      const resp = await fetch('/api/form');
+      schema = await resp.json();
+      renderForm();
+    } catch (err) {
+      formTitleEl.textContent = 'Unable to load form';
+      formDescEl.textContent = 'Please refresh the page or try again shortly.';
+      console.error(err);
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+	"name": "subs-form-worker",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "wrangler dev",
+		"deploy": "wrangler deploy",
+		"db:init": "wrangler d1 execute submissions --remote --file=./schema.sql",
+		"db:init:local": "wrangler d1 execute submissions --local --file=./schema.sql",
+		"types": "wrangler types"
+	},
+	"devDependencies": {
+		"wrangler": "^4.0.0"
+	}
+}

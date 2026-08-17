@@ -1,54 +1,123 @@
-Cloudflare Worker + Popup Form
+# Booking form — self-hosted on Cloudflare Workers
 
-This repository contains a modular popup submission form (popup-form.html) and a Cloudflare Worker (worker/index.mjs) that:
+Replaces a third-party form-builder + email service with a single Cloudflare
+Worker: it serves the page, validates and stores submissions in D1, and sends
+confirmation/notification emails — no external SaaS in the loop.
 
-- Validates and stores form submissions into a D1 database (D1_SUBMISSIONS)
-- Sends admin and customer emails via EmailJS (server-side)
-- Creates Stripe Checkout sessions for payment when requested
+## How it's put together
 
-Files added
-- popup-form.html — self-contained front-end popup with a live form-builder
-- worker/index.mjs — Cloudflare Worker handling /api/submit and /api/create-checkout
-- migrations/init.sql — D1 table creation migration
-- wrangler.toml — basic Wrangler configuration (fill in account_id and D1 database_id)
+- **`src/schema.js`** — the form definition (fields, labels, required-ness,
+  options). This is the only source of truth. Edit this file to change the
+  form; redeploy to apply it.
+- **`public/index.html`** — the page. It fetches the schema from `GET
+  /api/form` and renders the form from it. It never sends the schema back —
+  only the answers.
+- **`src/validate.js`** — re-validates every submission against
+  `schema.js` on the server, from scratch. The client's copy of the schema
+  is for rendering only and is never trusted.
+- **`src/index.js`** — the Worker: routes `/api/form` and `/api/submit`,
+  everything else falls through to the static file in `public/`.
+- **D1** (`submissions` database) — every valid submission is stored here.
+  This is the durable record; email is best-effort on top of it; if it
+  fails, the submission is not lost.
+- **Cloudflare Email Service** — sends the customer's confirmation and the
+  admin notification. No Mailgun/SendGrid/EmailJS/etc. account needed.
 
-Important: This commit DOES NOT include any secrets or API keys. Configure these in your Cloudflare Worker environment or via wrangler secrets.
+## One-time setup
 
-Required secrets / environment variables
-- STRIPE_SECRET_KEY = your Stripe secret API key
-- EMAILJS_SERVICE_ID = EmailJS service id
-- EMAILJS_TEMPLATE_ID_ADMIN = EmailJS template id for admin notification
-- EMAILJS_TEMPLATE_ID_RECEIPT = EmailJS template id for customer receipt (optional)
-- EMAILJS_USER_ID = EmailJS user id / public key
-- ADMIN_EMAIL = email to receive admin notifications
-- FROM_EMAIL = optional from address
+### 1. Install dependencies and log in
 
-Bindings
-- D1 database binding: D1_SUBMISSIONS (create a D1 database in your Cloudflare dashboard and add the binding)
+```sh
+npm install
+npx wrangler login
+```
 
-Deployment steps (summary)
-1) Install Wrangler v3 (https://developers.cloudflare.com/workers/wrangler/)
-2) Create a Cloudflare Pages site or plan to host popup-form.html on your site (guthrieent.com). The popup is designed to POST to /api/submit relative to the origin.
-3) Create a D1 database in your Cloudflare account, and note the database_id.
-4) Update wrangler.toml: set account_id and the d1 database_id.
-5) Run migration to create the submissions table (wrangler d1 execute migrations/init.sql or use the dashboard)
-6) Publish the Worker with: wrangler publish
-7) Set secrets:
-   wrangler secret put STRIPE_SECRET_KEY
-   wrangler secret put EMAILJS_SERVICE_ID
-   wrangler secret put EMAILJS_TEMPLATE_ID_ADMIN
-   wrangler secret put EMAILJS_TEMPLATE_ID_RECEIPT
-   wrangler secret put EMAILJS_USER_ID
-   wrangler secret put ADMIN_EMAIL
-   wrangler secret put FROM_EMAIL
+### 2. Point the config at your D1 database
 
-Notes & Next steps
-- The Worker calls EmailJS's REST API server-side. Create templates in EmailJS that accept template parameters (to_email, submission_id, submission_data).
-- Stripe Checkout: the worker returns a URL for redirect. Ensure your success_url and cancel_url are appropriate for your site.
-- Security: do not commit secrets. Use Cloudflare secrets or environment variables.
-- Webhooks: If you accept payments, set up a Stripe webhook endpoint to update payment_status in the D1 submissions table.
+`wrangler.jsonc` already references the `submissions` D1 database
+(`1610e571-b1cf-4220-8755-e45ab9fccf54`) in this Cloudflare account. If
+you're deploying to a different account, create your own and swap the
+`database_id`:
 
-If you want, I can:
-- Open a pull request with these changes
-- Add a sample EmailJS template JSON and a sample Stripe webhook handler
-- Help configure the D1 database and run the migration
+```sh
+npx wrangler d1 create submissions
+```
+
+Then apply the table:
+
+```sh
+npm run db:init          # remote (production) database
+npm run db:init:local    # local dev database, used by `wrangler dev`
+```
+
+### 3. Set up outbound email
+
+Cloudflare's Email Service has two tiers, and which one you need depends on
+who the receipt goes to:
+
+- **Admin notification only** (free, works immediately): verify one
+  destination address —
+  Dashboard → Compute → Email Service → Email Routing → Destination
+  Addresses → add your own address, click the verification link it emails
+  you. Put that address in `wrangler.jsonc` under the `NOTIFY` binding's
+  `destination_address`.
+
+- **Customer receipts, sent to whatever address they typed in** (requires
+  onboarding a domain, and the Workers Paid plan): Dashboard → Compute →
+  Email Service → Email Sending → Onboard Domain → pick a domain in this
+  Cloudflare account. Cloudflare adds SPF/DKIM/DMARC records automatically
+  (few minutes to propagate). Then set `FROM_ADDRESS` in `wrangler.jsonc` to
+  an address on that domain, e.g. `no-reply@yourdomain.com`.
+
+If you skip the second step, submissions still work and still get stored —
+`env.EMAIL.send()` just fails silently (logged, not fatal) and no receipt
+goes out. The admin notification still fires as long as step one is done.
+
+### 4. (Optional) Turnstile spam protection
+
+The form already has a honeypot field and a per-IP rate limit (5
+submissions/minute, enforced by querying D1 — no extra service needed) for
+baseline spam resistance. If you want a real challenge on top of that:
+
+1. Dashboard → Turnstile → create a widget for your domain, get a site key
+   and secret key.
+2. `npx wrangler secret put TURNSTILE_SECRET` (paste the secret key).
+3. Add `"TURNSTILE_SITE_KEY": "..."` to the `vars` block in
+   `wrangler.jsonc` (site keys are public, safe to commit).
+
+The widget only renders on the page if a site key is configured — nothing
+to change in the frontend.
+
+### 5. Deploy
+
+```sh
+npm run deploy
+```
+
+## Local development
+
+```sh
+npm run dev
+```
+
+Serves the form at `http://localhost:8787` against your local D1 emulation
+and logs outbound emails to the terminal instead of sending them (see
+`.wrangler/` — gitignored).
+
+## Changing the form
+
+Edit `src/schema.js`. Field `id`s double as the column keys inside the
+`data` JSON blob stored per submission — renaming an existing `id` orphans
+old data under the old key, so prefer adding a new field over renaming one
+that's already collecting responses.
+
+## Reading submissions
+
+```sh
+npx wrangler d1 execute submissions --remote \
+  --command "SELECT id, name, email, created_at FROM submissions ORDER BY created_at DESC LIMIT 20;"
+```
+
+Each row's `data` column is the full validated JSON payload for that
+submission (all fields, including checkbox/radio selections and the
+event-dates/run-of-show structure).
