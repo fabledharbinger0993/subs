@@ -1,0 +1,41 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "subs-form",
+	"main": "src/index.js",
+	// Update to today's date when you deploy, per Cloudflare's guidance.
+	"compatibility_date": "2026-08-17",
+
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS"
+	},
+
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "submissions",
+			"database_id": "1610e571-b1cf-4220-8755-e45ab9fccf54"
+		}
+	],
+
+	// Requires Email Routing enabled on your zone (see README).
+	// EMAIL:  sends receipts to whichever address submitted the form.
+	//         Free tier: works only for verified destination addresses.
+	//         Sending to arbitrary customers requires onboarding your
+	//         domain to Cloudflare Email Sending (Workers Paid plan).
+	// NOTIFY: sends the admin notification to one fixed address, so it
+	//         works on the free tier as soon as that address is verified.
+	"send_email": [
+		{ "name": "EMAIL" },
+		{ "name": "NOTIFY", "destination_address": "REPLACE_WITH_YOUR_VERIFIED_EMAIL@example.com" }
+	],
+
+	"vars": {
+		// Must belong to a domain onboarded to Cloudflare Email Sending.
+		"FROM_ADDRESS": "no-reply@REPLACE_WITH_YOUR_DOMAIN.com"
+	},
+
+	"observability": {
+		"enabled": true
+	}
+}
